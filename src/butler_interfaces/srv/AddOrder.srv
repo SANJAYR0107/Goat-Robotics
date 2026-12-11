@@ -1,0 +1,6 @@
+string table_id
+string order_id
+---
+bool accepted
+string order_id
+string message

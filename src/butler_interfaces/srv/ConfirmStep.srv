@@ -1,0 +1,7 @@
+# Confirm pickup at kitchen or delivery at a dining table.
+# Leave location empty to confirm the currently active waiting stop.
+string location
+bool accept
+---
+bool accepted
+string message

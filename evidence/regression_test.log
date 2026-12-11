@@ -1,0 +1,83 @@
+SAVED_EVIDENCE: /home/sanjay/ros2_ws/evidence/01_gazebo_restaurant_overview.png (1280x720, std=10.61)
+SAVED_EVIDENCE: /home/sanjay/ros2_ws/evidence/03_robot_at_kitchen.png (1280x720, std=42.61)
+SAVED_EVIDENCE: /home/sanjay/ros2_ws/evidence/04_robot_at_table_1.png (1280x720, std=37.51)
+=== SCENARIO 1: Single-table delivery ===
+  Start state: IDLE
+  Order request: ['table_1'] (timeout=5.0s)
+  Nav destinations: ['kitchen', 'table_1', 'home']
+  Events: ['Confirmed at "kitchen".', 'Confirmed at "table_1".']
+  State transitions: ['IDLE', 'GOING_TO_KITCHEN', 'WAITING_KITCHEN_CONFIRM', 'GOING_TO_TABLE', 'WAITING_TABLE_CONFIRM', 'RETURNING_HOME', 'COMPLETED', 'IDLE']
+  Delivered: ['table_1']
+  Cancelled: []
+  Timed out: []
+  Final robot pose: (-4.392, -3.490, -0.187) dist_to_home=0.155m
+  Final result: action_status=4 success=True final_state=7 | Delivered: ['table_1'], Cancelled: [], Timed out: []. Returned home.
+=== SCENARIO 2: Kitchen confirmation timeout ===
+  Start state: IDLE
+  Order request: ['table_1'] (timeout=5.0s)
+  Nav destinations: ['kitchen', 'home']
+  Events: []
+  State transitions: ['IDLE', 'GOING_TO_KITCHEN', 'WAITING_KITCHEN_CONFIRM', 'RETURNING_HOME', 'FAILED', 'IDLE']
+  Delivered: []
+  Cancelled: []
+  Timed out: []
+  Final robot pose: (-4.420, -3.499, -0.191) dist_to_home=0.129m
+  Final result: action_status=6 success=False final_state=9 | Order incomplete (delivered=[], cancelled=[], timed_out=[], nav_failed=False). Returned home.
+=== SCENARIO 3: Table timeout after pickup ===
+  Start state: IDLE
+  Order request: ['table_2'] (timeout=5.0s)
+  Nav destinations: ['kitchen', 'table_2', 'kitchen', 'home']
+  Events: ['Confirmed at "kitchen".']
+  State transitions: ['IDLE', 'GOING_TO_KITCHEN', 'WAITING_KITCHEN_CONFIRM', 'GOING_TO_TABLE', 'WAITING_TABLE_CONFIRM', 'RETURNING_TO_KITCHEN', 'RETURNING_HOME', 'FAILED', 'IDLE']
+  Delivered: []
+  Cancelled: []
+  Timed out: ['table_2']
+  Final robot pose: (-4.393, -3.467, -0.182) dist_to_home=0.171m
+  Final result: action_status=6 success=False final_state=9 | Order incomplete (delivered=[], cancelled=[], timed_out=['table_2'], nav_failed=False). Returned home.
+=== SCENARIO 4: Cancel before kitchen pickup ===
+  Start state: IDLE
+  Order request: ['table_1'] (timeout=5.0s)
+  Nav destinations: ['kitchen', 'home']
+  Events: ["['table_1'] (Full order cancellation accepted.)"]
+  State transitions: ['IDLE', 'GOING_TO_KITCHEN', 'RETURNING_HOME', 'CANCELLED', 'IDLE']
+  Delivered: []
+  Cancelled: ['table_1']
+  Timed out: []
+  Final robot pose: (-4.519, -3.455, -0.190) dist_to_home=0.146m
+  Final result: action_status=4 success=False final_state=8 | Order cancelled (['table_1']). Returned safely home.
+=== SCENARIO 5: Cancel after kitchen pickup ===
+  Start state: IDLE
+  Order request: ['table_1'] (timeout=5.0s)
+  Nav destinations: ['kitchen', 'table_1', 'kitchen', 'home']
+  Events: ['Confirmed at "kitchen".', "['table_1'] (Full order cancellation accepted.)"]
+  State transitions: ['IDLE', 'GOING_TO_KITCHEN', 'WAITING_KITCHEN_CONFIRM', 'GOING_TO_TABLE', 'RETURNING_TO_KITCHEN', 'RETURNING_HOME', 'CANCELLED', 'IDLE']
+  Delivered: []
+  Cancelled: ['table_1']
+  Timed out: []
+  Final robot pose: (-4.408, -3.477, -0.180) dist_to_home=0.154m
+  Final result: action_status=4 success=False final_state=8 | Order cancelled (['table_1']). Returned safely home.
+=== SCENARIO 6: Multi-table all confirmed ===
+  Start state: IDLE
+  Order request: ['table_1', 'table_2', 'table_3'] (timeout=5.0s)
+  Nav destinations: ['kitchen', 'table_1', 'table_2', 'table_3', 'home']
+  Events: ['Confirmed at "kitchen".', 'Confirmed at "table_1".', 'Confirmed at "table_2".', 'Confirmed at "table_3".']
+  State transitions: ['IDLE', 'GOING_TO_KITCHEN', 'WAITING_KITCHEN_CONFIRM', 'GOING_TO_TABLE', 'WAITING_TABLE_CONFIRM', 'GOING_TO_TABLE', 'WAITING_TABLE_CONFIRM', 'GOING_TO_TABLE', 'WAITING_TABLE_CONFIRM', 'RETURNING_HOME', 'COMPLETED', 'IDLE']
+  Delivered: ['table_1', 'table_2', 'table_3']
+  Cancelled: []
+  Timed out: []
+  Final robot pose: (-4.379, -3.525, -0.185) dist_to_home=0.142m
+  Final result: action_status=4 success=True final_state=7 | Delivered: ['table_1', 'table_2', 'table_3'], Cancelled: [], Timed out: []. Returned home.
+=== SCENARIO 7: Multi-table partial cancel and timeout ===
+  Start state: IDLE
+  Order request: ['table_1', 'table_2', 'table_3'] (timeout=5.0s)
+  Nav destinations: ['kitchen', 'table_1', 'table_3', 'kitchen', 'home']
+  Events: ['Confirmed at "kitchen".', "Cancelled ['table_2'] (Cancelled tables: ['table_2'])", 'Confirmed at "table_1".']
+  State transitions: ['IDLE', 'GOING_TO_KITCHEN', 'WAITING_KITCHEN_CONFIRM', 'GOING_TO_TABLE', 'WAITING_TABLE_CONFIRM', 'GOING_TO_TABLE', 'WAITING_TABLE_CONFIRM', 'RETURNING_TO_KITCHEN', 'RETURNING_HOME', 'COMPLETED', 'IDLE']
+  Delivered: ['table_1']
+  Cancelled: ['table_2']
+  Timed out: ['table_3']
+  Final robot pose: (-4.429, -3.459, -0.189) dist_to_home=0.158m
+  Final result: action_status=4 success=True final_state=7 | Delivered: ['table_1'], Cancelled: ['table_2'], Timed out: ['table_3']. Returned home.
+SAVED_EVIDENCE: /home/sanjay/ros2_ws/evidence/05_dynamic_obstacle_avoidance.png (1280x720, std=47.82)
+=== DYNAMIC OBSTACLE AVOIDANCE === status=4, final_pose=(-0.706, -2.738, -0.197)
+PHASE5_REGRESSION_AND_EVIDENCE_PASSED

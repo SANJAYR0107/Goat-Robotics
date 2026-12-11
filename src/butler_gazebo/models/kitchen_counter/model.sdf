@@ -1,0 +1,45 @@
+<?xml version="1.0"?>
+<sdf version="1.6">
+  <model name="kitchen_counter">
+    <static>true</static>
+    <link name="link">
+      <!-- Cabinet base -->
+      <visual name="base_visual">
+        <pose>0 0 0.44 0 0 0</pose>
+        <geometry><box><size>0.80 2.20 0.88</size></box></geometry>
+        <material>
+          <ambient>0.30 0.32 0.35 1</ambient>
+          <diffuse>0.42 0.45 0.48 1</diffuse>
+        </material>
+      </visual>
+      <collision name="base_collision">
+        <pose>0 0 0.44 0 0 0</pose>
+        <geometry><box><size>0.80 2.20 0.88</size></box></geometry>
+      </collision>
+
+      <!-- Countertop -->
+      <visual name="top_visual">
+        <pose>0 0 0.905 0 0 0</pose>
+        <geometry><box><size>0.90 2.30 0.05</size></box></geometry>
+        <material>
+          <ambient>0.70 0.72 0.75 1</ambient>
+          <diffuse>0.82 0.84 0.86 1</diffuse>
+        </material>
+      </visual>
+      <collision name="top_collision">
+        <pose>0 0 0.905 0 0 0</pose>
+        <geometry><box><size>0.90 2.30 0.05</size></box></geometry>
+      </collision>
+
+      <!-- Serving pickup tray zone marker -->
+      <visual name="pickup_pad_visual">
+        <pose>0.12 0 0.94 0 0 0</pose>
+        <geometry><box><size>0.40 0.70 0.02</size></box></geometry>
+        <material>
+          <ambient>0.10 0.55 0.25 1</ambient>
+          <diffuse>0.15 0.72 0.32 1</diffuse>
+        </material>
+      </visual>
+    </link>
+  </model>
+</sdf>

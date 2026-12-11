@@ -1,0 +1,41 @@
+<?xml version="1.0"?>
+<sdf version="1.6">
+  <model name="home_station">
+    <static>true</static>
+    <link name="link">
+      <!-- Visual-only floor pad so robot casters never snag -->
+      <visual name="pad_visual">
+        <pose>0 0 0.002 0 0 0</pose>
+        <geometry><box><size>0.80 0.80 0.004</size></box></geometry>
+        <material>
+          <ambient>0.08 0.35 0.65 1</ambient>
+          <diffuse>0.12 0.50 0.85 1</diffuse>
+        </material>
+      </visual>
+
+      <!-- Charging dock pylon behind spawn pose -->
+      <visual name="pylon_visual">
+        <pose>-0.85 0 0.325 0 0 0</pose>
+        <geometry><box><size>0.20 0.70 0.65</size></box></geometry>
+        <material>
+          <ambient>0.18 0.20 0.24 1</ambient>
+          <diffuse>0.26 0.30 0.36 1</diffuse>
+        </material>
+      </visual>
+      <collision name="pylon_collision">
+        <pose>-0.85 0 0.325 0 0 0</pose>
+        <geometry><box><size>0.20 0.70 0.65</size></box></geometry>
+      </collision>
+
+      <!-- Status LED bar -->
+      <visual name="led_visual">
+        <pose>-0.74 0 0.55 0 0 0</pose>
+        <geometry><box><size>0.03 0.50 0.06</size></box></geometry>
+        <material>
+          <ambient>0.10 0.80 0.40 1</ambient>
+          <diffuse>0.15 0.95 0.45 1</diffuse>
+        </material>
+      </visual>
+    </link>
+  </model>
+</sdf>

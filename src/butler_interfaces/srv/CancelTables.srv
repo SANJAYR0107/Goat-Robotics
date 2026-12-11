@@ -1,0 +1,6 @@
+# Cancel specific tables (e.g. ["table_2"]) or pass an empty array to cancel the full order.
+string[] table_ids
+---
+bool accepted
+string[] cancelled_tables
+string message

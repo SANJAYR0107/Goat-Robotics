@@ -1,0 +1,178 @@
+<?xml version="1.0"?>
+<sdf version="1.6">
+  <world name="restaurant_world">
+    <physics name="default_physics" default="0" type="ode">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>1</real_time_factor>
+      <real_time_update_rate>1000</real_time_update_rate>
+    </physics>
+
+    <scene>
+      <ambient>0.55 0.55 0.55 1</ambient>
+      <background>0.75 0.80 0.85 1</background>
+      <shadows>true</shadows>
+    </scene>
+
+    <gui fullscreen="0">
+      <camera name="user_camera">
+        <pose>-0.5 -10.5 11.5 0 0.82 1.57</pose>
+        <view_controller>orbit</view_controller>
+      </camera>
+    </gui>
+
+    <include>
+      <uri>model://sun</uri>
+    </include>
+
+    <include>
+      <uri>model://ground_plane</uri>
+    </include>
+
+    <!-- Perimeter and interior restaurant walls -->
+    <model name="restaurant_walls">
+      <static>true</static>
+
+      <!-- North wall -->
+      <link name="north_wall">
+        <pose>0 5.0 0.7 0 0 0</pose>
+        <visual name="visual">
+          <geometry><box><size>12.2 0.2 1.4</size></box></geometry>
+          <material><ambient>0.78 0.76 0.72 1</ambient><diffuse>0.86 0.84 0.80 1</diffuse></material>
+        </visual>
+        <collision name="collision">
+          <geometry><box><size>12.2 0.2 1.4</size></box></geometry>
+        </collision>
+      </link>
+
+      <!-- South wall -->
+      <link name="south_wall">
+        <pose>0 -5.0 0.7 0 0 0</pose>
+        <visual name="visual">
+          <geometry><box><size>12.2 0.2 1.4</size></box></geometry>
+          <material><ambient>0.78 0.76 0.72 1</ambient><diffuse>0.86 0.84 0.80 1</diffuse></material>
+        </visual>
+        <collision name="collision">
+          <geometry><box><size>12.2 0.2 1.4</size></box></geometry>
+        </collision>
+      </link>
+
+      <!-- West wall -->
+      <link name="west_wall">
+        <pose>-6.0 0 0.7 0 0 0</pose>
+        <visual name="visual">
+          <geometry><box><size>0.2 10.0 1.4</size></box></geometry>
+          <material><ambient>0.78 0.76 0.72 1</ambient><diffuse>0.86 0.84 0.80 1</diffuse></material>
+        </visual>
+        <collision name="collision">
+          <geometry><box><size>0.2 10.0 1.4</size></box></geometry>
+        </collision>
+      </link>
+
+      <!-- East wall -->
+      <link name="east_wall">
+        <pose>6.0 0 0.7 0 0 0</pose>
+        <visual name="visual">
+          <geometry><box><size>0.2 10.0 1.4</size></box></geometry>
+          <material><ambient>0.78 0.76 0.72 1</ambient><diffuse>0.86 0.84 0.80 1</diffuse></material>
+        </visual>
+        <collision name="collision">
+          <geometry><box><size>0.2 10.0 1.4</size></box></geometry>
+        </collision>
+      </link>
+
+      <!-- Kitchen south partition wall (leaves 1.6 m opening on the right) -->
+      <link name="kitchen_south_wall">
+        <pose>-4.75 1.2 0.6 0 0 0</pose>
+        <visual name="visual">
+          <geometry><box><size>2.3 0.15 1.2</size></box></geometry>
+          <material><ambient>0.62 0.64 0.66 1</ambient><diffuse>0.72 0.74 0.76 1</diffuse></material>
+        </visual>
+        <collision name="collision">
+          <geometry><box><size>2.3 0.15 1.2</size></box></geometry>
+        </collision>
+      </link>
+
+      <!-- Kitchen east partition wall (leaves 1.6 m doorway to dining hall) -->
+      <link name="kitchen_east_wall">
+        <pose>-2.0 3.85 0.6 0 0 0</pose>
+        <visual name="visual">
+          <geometry><box><size>0.15 2.1 1.2</size></box></geometry>
+          <material><ambient>0.62 0.64 0.66 1</ambient><diffuse>0.72 0.74 0.76 1</diffuse></material>
+        </visual>
+        <collision name="collision">
+          <geometry><box><size>0.15 2.1 1.2</size></box></geometry>
+        </collision>
+      </link>
+
+      <!-- Dining room divider obstacle -->
+      <link name="dining_divider">
+        <pose>-1.8 -1.2 0.5 0 0 0</pose>
+        <visual name="visual">
+          <geometry><box><size>0.30 1.50 1.0</size></box></geometry>
+          <material><ambient>0.42 0.28 0.18 1</ambient><diffuse>0.54 0.36 0.24 1</diffuse></material>
+        </visual>
+        <collision name="collision">
+          <geometry><box><size>0.30 1.50 1.0</size></box></geometry>
+        </collision>
+      </link>
+
+      <!-- East sideboard service counter -->
+      <link name="sideboard_counter">
+        <pose>5.45 -1.6 0.425 0 0 0</pose>
+        <visual name="visual">
+          <geometry><box><size>0.60 1.50 0.85</size></box></geometry>
+          <material><ambient>0.36 0.26 0.18 1</ambient><diffuse>0.48 0.34 0.24 1</diffuse></material>
+        </visual>
+        <collision name="collision">
+          <geometry><box><size>0.60 1.50 0.85</size></box></geometry>
+        </collision>
+      </link>
+    </model>
+
+    <!-- Kitchen pickup counter -->
+    <include>
+      <name>kitchen_counter</name>
+      <uri>model://kitchen_counter</uri>
+      <pose>-4.8 3.3 0 0 0 0</pose>
+    </include>
+
+    <!-- Home / charging station -->
+    <include>
+      <name>home_station</name>
+      <uri>model://home_station</uri>
+      <pose>-4.5 -3.6 0 0 0 0</pose>
+    </include>
+
+    <!-- Three dining tables -->
+    <include>
+      <name>table_1</name>
+      <uri>model://dining_table</uri>
+      <pose>0.5 2.8 0 0 0 0</pose>
+    </include>
+
+    <include>
+      <name>table_2</name>
+      <uri>model://dining_table</uri>
+      <pose>3.5 0.2 0 0 0 0</pose>
+    </include>
+
+    <include>
+      <name>table_3</name>
+      <uri>model://dining_table</uri>
+      <pose>0.5 -2.8 0 0 0 0</pose>
+    </include>
+
+    <!-- Decorative corner planters -->
+    <include>
+      <name>planter_1</name>
+      <uri>model://planter_box</uri>
+      <pose>3.6 3.4 0 0 0 0</pose>
+    </include>
+
+    <include>
+      <name>planter_2</name>
+      <uri>model://planter_box</uri>
+      <pose>3.6 -3.4 0 0 0 0</pose>
+    </include>
+  </world>
+</sdf>

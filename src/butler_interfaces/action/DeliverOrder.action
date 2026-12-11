@@ -1,0 +1,14 @@
+# Goal
+string[] table_ids
+float32 confirm_timeout_sec
+---
+# Result
+bool success
+uint8 final_state
+string[] delivered_tables
+string[] cancelled_tables
+string[] timed_out_tables
+string summary
+---
+# Feedback
+butler_interfaces/OrderStatus status

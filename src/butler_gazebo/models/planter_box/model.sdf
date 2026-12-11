@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<sdf version="1.6">
+  <model name="planter_box">
+    <static>true</static>
+    <link name="link">
+      <visual name="pot_visual">
+        <pose>0 0 0.25 0 0 0</pose>
+        <geometry><box><size>0.50 0.50 0.50</size></box></geometry>
+        <material>
+          <ambient>0.35 0.28 0.22 1</ambient>
+          <diffuse>0.48 0.38 0.30 1</diffuse>
+        </material>
+      </visual>
+      <collision name="pot_collision">
+        <pose>0 0 0.25 0 0 0</pose>
+        <geometry><box><size>0.50 0.50 0.50</size></box></geometry>
+      </collision>
+      <visual name="foliage_visual">
+        <pose>0 0 0.72 0 0 0</pose>
+        <geometry><cylinder><radius>0.28</radius><length>0.44</length></cylinder></geometry>
+        <material>
+          <ambient>0.12 0.42 0.16 1</ambient>
+          <diffuse>0.18 0.58 0.22 1</diffuse>
+        </material>
+      </visual>
+    </link>
+  </model>
+</sdf>

@@ -1,0 +1,27 @@
+frame_id: map
+locations:
+  home:
+    x: -4.50
+    y: -3.60
+    yaw: 0.00
+    description: Home charging station dock
+  kitchen:
+    x: -3.40
+    y: 3.30
+    yaw: 3.14159
+    description: Kitchen pickup counter
+  table_1:
+    x: -0.55
+    y: 2.80
+    yaw: 0.00
+    description: Dining Table 1 delivery pose
+  table_2:
+    x: 2.45
+    y: 0.20
+    yaw: 0.00
+    description: Dining Table 2 delivery pose
+  table_3:
+    x: -0.55
+    y: -2.80
+    yaw: 0.00
+    description: Dining Table 3 delivery pose

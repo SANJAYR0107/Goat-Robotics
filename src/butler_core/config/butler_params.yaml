@@ -1,0 +1,14 @@
+butler_node:
+  ros__parameters:
+    use_sim_time: true
+    confirm_mode: 'manual'
+    readiness_mode: 'auto'
+    robot_entity_name: 'butler_robot'
+    readiness_topic_stale_sec: 5.0
+    confirm_timeout_sec: 15.0
+    kitchen_timeout_sec: 15.0
+    table_timeout_sec: 15.0
+    table_order_policy: 'shortest'
+    max_nav_retries: 1
+    cancel_result_timeout_sec: 5.0
+    status_publish_rate_hz: 2.0
