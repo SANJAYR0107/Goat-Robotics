@@ -47,6 +47,19 @@ Use **Terminal 3** for `butler_order` commands and **Terminal 4** for `butler_co
 
 ## 2. Executing All Seven Assessment Scenarios
 
+The original assessment contains **7 scenarios** (with subcases **only** under Scenario `3`: `3a` and `3b`). Internally, `butler_order --scenario <id>` uses **10 internal execution IDs** (`2=2a+2b`, `3=3a/3b`, `4=4a+4b`):
+
+| Original assessment | Internal test execution |
+| :--- | :--- |
+| 1 | 1 |
+| 2 | 2a + 2b |
+| 3a | 3a |
+| 3b | 3b |
+| 4 | 4a + 4b |
+| 5 | 5 |
+| 6 | 6 |
+| 7 | 7 |
+
 Each scenario finishes with the robot back at `home` and state `IDLE`. Pass a comfortable `--timeout` (e.g., `20.0` seconds) for manual steps so you have ample time to run commands in Terminal 4.
 
 ### Scenario 1 — Automatic Delivery
@@ -59,8 +72,9 @@ Each scenario finishes with the robot back at `home` and state `IDLE`. Pass a co
 - **Expected transitions:** `IDLE -> GOING_TO_KITCHEN -> GOING_TO_TABLE -> RETURNING_HOME -> COMPLETED -> IDLE`.
 - **Expected result:** `success=True`, `delivered=['table_1']`, `cancelled=[]`, `timed_out=[]`.
 
-### Scenario 2 — General Confirmation Timeout
-- **Variant 2(a) Kitchen timeout (Terminal 3):**
+### Scenario 2 — Confirmation Timeout (Internal Executions `2a` + `2b`)
+*(Note: Internal test `2a` uses `confirm_mode='manual'` to time out unattended at kitchen; internal test `2b` uses `confirm_mode='table_only'` so the robot auto-collects at kitchen and times out unattended at `table_1`, unloading via `kitchen` before returning `home`.)*
+- **Internal Execution `2(a)` — Kitchen timeout (Terminal 3):**
   ```bash
   ros2 run butler_tools butler_order --scenario 2a --timeout 8.0
   ```
@@ -68,7 +82,7 @@ Each scenario finishes with the robot back at `home` and state `IDLE`. Pass a co
   - **Transitions:** `IDLE -> GOING_TO_KITCHEN -> WAITING_KITCHEN_CONFIRM -> RETURNING_HOME -> FAILED -> IDLE`.
   - **Result:** `success=False`, `final_state=9`, `delivered=[]`.
 
-- **Variant 2(b) Table timeout after auto pickup (Terminal 3):**
+- **Internal Execution `2(b)` — Table timeout after auto pickup (Terminal 3):**
   ```bash
   ros2 run butler_tools butler_order --scenario 2b --timeout 8.0
   ```
@@ -76,14 +90,14 @@ Each scenario finishes with the robot back at `home` and state `IDLE`. Pass a co
   - **Transitions:** `IDLE -> GOING_TO_KITCHEN -> GOING_TO_TABLE -> WAITING_TABLE_CONFIRM -> RETURNING_TO_KITCHEN -> RETURNING_HOME -> FAILED -> IDLE`.
   - **Result:** `success=False`, `final_state=9`, `timed_out=['table_1']`.
 
-### Scenario 3 — Two Explicit Timeout Cases
-- **3(a) Kitchen timeout (`confirm_mode='kitchen_only'`) (Terminal 3):**
+### Scenario 3 — Timeout Subcases (`3a` and `3b`)
+- **Subcase `3(a)` — Kitchen timeout after reaching kitchen (`confirm_mode='manual'`) (Terminal 3):**
   ```bash
   ros2 run butler_tools butler_order --scenario 3a --timeout 8.0
   ```
   Do not confirm at kitchen. Robot visits `kitchen`, times out, skips table, and returns direct `home` (`final_state=9`, `timed_out=[]`).
 
-- **3(b) Manual kitchen confirm -> Table timeout (`confirm_mode='manual'`) (Terminal 3):**
+- **Subcase `3(b)` — Table timeout after receiving food (`confirm_mode='manual'`) (Terminal 3):**
   ```bash
   ros2 run butler_tools butler_order --scenario 3b --timeout 20.0
   ```
@@ -95,8 +109,8 @@ Each scenario finishes with the robot back at `home` and state `IDLE`. Pass a co
   - **Gazebo observation:** Robot leaves `kitchen -> table_2`, waits, retains undelivered `table_2` food on tray (`carrying_food=True`), returns to `kitchen` to unload, then `home`.
   - **Result:** `success=False`, `final_state=9`, `timed_out=['table_2']`.
 
-### Scenario 4 — Navigation Cancellation Cases
-- **4(a) Cancel while going to table (Terminal 3):**
+### Scenario 4 — Navigation Cancellation (Internal Executions `4a` + `4b`)
+- **Internal Execution `4(a)` — Cancel while going to table (Terminal 3):**
   ```bash
   ros2 run butler_tools butler_order --scenario 4a
   ```
@@ -108,7 +122,7 @@ Each scenario finishes with the robot back at `home` and state `IDLE`. Pass a co
   - **Transitions:** `IDLE -> GOING_TO_KITCHEN -> GOING_TO_TABLE -> RETURNING_TO_KITCHEN -> RETURNING_HOME -> CANCELLED -> IDLE`.
   - **Result:** `success=False`, `final_state=8`, `cancelled=['table_1']`.
 
-- **4(b) Cancel while going to kitchen (Terminal 3):**
+- **Internal Execution `4(b)` — Cancel while going to kitchen (Terminal 3):**
   ```bash
   ros2 run butler_tools butler_order --scenario 4b
   ```
@@ -193,8 +207,8 @@ Each scenario finishes with the robot back at `home` and state `IDLE`. Pass a co
 
 - [ ] **Intro & Startup:** Show `ros2 launch butler_bringup restaurant_butler.launch.py`, Gazebo + RViz2 visible, `butler_status --check` showing `Nav Ready: True`.
 - [ ] **Scenario 1:** Show `butler_order --scenario 1` completing `home -> kitchen -> table_1 -> home` with zero prompts.
-- [ ] **Scenario 2(a)/(b) or 3(a)/(b):** Show kitchen timeout direct return vs. table timeout returning via kitchen.
-- [ ] **Scenario 4(a) & 4(b):** Show live Nav2 path preemption via `butler_cancel --all` both after and before kitchen pickup.
+- [ ] **Scenario 2 (internal `2a`/`2b`) & Scenario 3 (`3a`/`3b`):** Show kitchen timeout direct return vs. table timeout returning via kitchen.
+- [ ] **Scenario 4 (internal `4a`/`4b`):** Show live Nav2 path preemption via `butler_cancel --all` both after and before kitchen pickup.
 - [ ] **Scenario 5:** Show full 3-table route returning straight home after `table_3`.
 - [ ] **Scenario 6:** Show `table_1` timeout + `table_2`/`table_3` confirm + kitchen unload before home.
 - [ ] **Scenario 7:** Show `butler_cancel --tables table_2` causing `table_2` to be skipped and unloaded at kitchen after `table_3`.

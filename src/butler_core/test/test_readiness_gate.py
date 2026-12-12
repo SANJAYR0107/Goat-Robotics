@@ -7,12 +7,14 @@ import time
 
 from builtin_interfaces.msg import Time
 from butler_interfaces.action import DeliverOrder
+from butler_interfaces.msg import OrderStatus
 from butler_interfaces.srv import AddOrder
 from gazebo_msgs.srv import GetModelList
 from geometry_msgs.msg import TransformStamped
 from lifecycle_msgs.msg import State
 from lifecycle_msgs.srv import GetState
 from nav_msgs.msg import Odometry
+import pytest
 import rclpy
 from rclpy.action import ActionClient
 from rclpy.executors import MultiThreadedExecutor
@@ -25,6 +27,7 @@ from tf2_ros import StaticTransformBroadcaster, TransformBroadcaster
 from butler_core.butler_node import ButlerNode
 from butler_core.mock_nav_server import MockNavServer
 from butler_core.readiness_checker import DEFAULT_LIFECYCLE_NODES
+from butler_tools import order_cli
 
 
 class _SimEnvStub(Node):
@@ -228,3 +231,110 @@ def test_launch_files_include_gui_mitshm_and_software_gl_hardening():
     assert '_check_gui_display' in sim_txt
     assert 'software_gl' in nav_txt and 'QT_X11_NO_MITSHM' in nav_txt
     assert 'software_gl' in bringup_txt and 'readiness_mode' in bringup_txt
+
+
+def test_immediate_submit_after_idle_and_wait_ready_race(monkeypatch, capsys):
+    rclpy.init(
+        args=['--ros-args', '-p', 'use_sim_time:=true'],
+        domain_id=97,
+    )
+    butler = ButlerNode()
+    mock_nav = MockNavServer(arrival_delay_sec=0.05)
+    sim_stub = _SimEnvStub()
+    client = Node('readiness_race_probe')
+
+    status_latest = [None]
+    tray_latest = [None]
+    qos = QoSProfile(
+        depth=10,
+        reliability=ReliabilityPolicy.RELIABLE,
+        durability=DurabilityPolicy.TRANSIENT_LOCAL,
+    )
+    client.create_subscription(
+        OrderStatus,
+        '/butler/status',
+        lambda m: status_latest.__setitem__(0, m),
+        qos,
+    )
+    client.create_subscription(
+        String,
+        '/butler/tray_status',
+        lambda m: tray_latest.__setitem__(0, json.loads(m.data)),
+        qos,
+    )
+
+    executor = MultiThreadedExecutor(num_threads=4)
+    executor.add_node(butler)
+    executor.add_node(mock_nav)
+    executor.add_node(sim_stub)
+    executor.add_node(client)
+    spin_th = threading.Thread(target=executor.spin, daemon=True)
+    spin_th.start()
+
+    orig_shutdown = rclpy.shutdown
+    monkeypatch.setattr(order_cli.rclpy, 'init', lambda *a, **kw: None)
+    monkeypatch.setattr(order_cli.rclpy, 'shutdown', lambda *a, **kw: None)
+
+    try:
+        # 1) Observe IDLE BEFORE Nav2 / Gazebo readiness
+        deadline = time.monotonic() + 6.0
+        while time.monotonic() < deadline:
+            if status_latest[0] is not None and tray_latest[0] is not None:
+                break
+            time.sleep(0.02)
+        assert status_latest[0] is not None
+        assert status_latest[0].state == OrderStatus.STATE_IDLE
+        assert tray_latest[0]['nav_ready'] is False
+
+        # 2) Direct state-machine start_order AND CLI immediate submit both reject cleanly
+        ok_direct, msg_direct = butler._state_machine.start_order(['table_1'], 1.0)
+        assert ok_direct is False
+        assert 'not ready' in msg_direct.lower()
+
+        with pytest.raises(SystemExit) as exc_imm:
+            order_cli.main(['--scenario', '1'])
+        assert exc_imm.value.code == 2
+        assert 'not ready' in capsys.readouterr().err.lower()
+        assert len(mock_nav.get_received_poses()) == 0
+
+        # 3) --wait-ready holds while unready, then succeeds cleanly when Nav2 becomes ready
+        wait_outcome = {}
+
+        def _run_wait_cli():
+            try:
+                order_cli.main(['--scenario', '1', '--wait-ready', '6.0'])
+                wait_outcome['ok'] = True
+            except BaseException as exc:  # noqa: BLE001
+                wait_outcome['exc'] = exc
+
+        cli_th = threading.Thread(target=_run_wait_cli, daemon=True)
+        cli_th.start()
+        time.sleep(0.6)
+        assert cli_th.is_alive()
+        assert len(mock_nav.get_received_poses()) == 0
+
+        sim_stub.spawned = True
+        sim_stub.bt_active = True
+        for sec in range(2, 12):
+            sim_stub.publish_pulse(publish_odom_tf=True, publish_map_tf=True, sec=sec)
+            if not cli_th.is_alive():
+                break
+            time.sleep(0.2)
+        cli_th.join(timeout=8.0)
+
+        assert not cli_th.is_alive()
+        assert wait_outcome.get('ok') is True, f'wait CLI outcome={wait_outcome}'
+        out = capsys.readouterr().out
+        assert "delivered=['table_1']" in out
+        assert len(mock_nav.get_received_poses()) == 3
+    finally:
+        with mock_nav._lock:
+            for ev in mock_nav._active_cancel_events.values():
+                ev.set()
+        executor.shutdown()
+        spin_th.join(timeout=2.0)
+        client.destroy_node()
+        sim_stub.destroy_node()
+        mock_nav.destroy_node()
+        butler.destroy_node()
+        orig_shutdown()

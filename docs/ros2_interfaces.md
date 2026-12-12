@@ -1,6 +1,6 @@
 # ROS 2 Interfaces Reference
 
-This document records the exact ROS 2 topics, services, actions, node responsibilities, TF tree, and CLI commands implemented across the seven packages in `/home/sanjay/ros2_ws`.
+This document records the exact ROS 2 topics, services, actions, node responsibilities, TF tree, and CLI commands implemented across the seven packages in `~/ros2_ws`.
 
 ---
 

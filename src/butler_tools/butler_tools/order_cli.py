@@ -28,7 +28,9 @@ SCENARIO_PRESETS = {
     '2b': {
         'confirm_mode': 'table_only',
         'default_tables': ['table_1'],
-        'description': 'Table confirmation timeout (auto pickup -> omit table confirm -> home).',
+        'description': (
+            'Table confirmation timeout (auto pickup -> omit table confirm -> kitchen -> home).'
+        ),
     },
     '3a': {
         'confirm_mode': 'manual',
@@ -98,23 +100,34 @@ class OrderCliNode(Node):
         except Exception:
             pass
 
+    def _is_external_executor(self) -> bool:
+        attached = self.executor
+        return attached is not None and attached is not rclpy.get_global_executor()
+
+    def _step_callbacks(self, sleep_sec: float = 0.05):
+        if self._is_external_executor():
+            time.sleep(min(sleep_sec, 0.02))
+            return
+        rclpy.spin_once(self, timeout_sec=sleep_sec)
+
     def refresh_readiness_snapshot(self, timeout_sec: float = 0.8):
         deadline = time.monotonic() + timeout_sec
         while self.latest_tray is None and time.monotonic() < deadline:
-            rclpy.spin_once(self, timeout_sec=0.05)
-        for _ in range(5):
-            rclpy.spin_once(self, timeout_sec=0.02)
+            self._step_callbacks(0.05)
+        if not self._is_external_executor():
+            for _ in range(5):
+                rclpy.spin_once(self, timeout_sec=0.02)
         return self.latest_tray
 
     def wait_until_ready(self, timeout_sec: float) -> bool:
         deadline = time.monotonic() + max(0.0, float(timeout_sec))
         while time.monotonic() < deadline:
             snap = self.latest_tray
-            if snap is not None and snap.get('nav_ready', True):
+            if snap is not None and snap.get('nav_ready', False) is True:
                 return True
-            rclpy.spin_once(self, timeout_sec=0.1)
+            self._step_callbacks(0.1)
         snap = self.latest_tray
-        return snap is not None and snap.get('nav_ready', True)
+        return snap is not None and snap.get('nav_ready', False) is True
 
     def get_butler_string_params(self, names):
         if not self.get_params_cli.wait_for_service(timeout_sec=5.0):
@@ -186,7 +199,10 @@ def main(args=None):
         '--scenario',
         choices=list(SCENARIO_PRESETS.keys()),
         default=None,
-        help='Select an assessment scenario preset (1, 2a, 2b, 3a, 3b, 4a, 4b, 5, 6, 7).',
+        help=(
+            'Select an internal scenario execution ID mapping to the 7 assessment scenarios '
+            '(1, 2a, 2b, 3a, 3b, 4a, 4b, 5, 6, 7).'
+        ),
     )
     parser.add_argument(
         '--wait-ready',
@@ -231,6 +247,22 @@ def main(args=None):
                 print(
                     f'ERROR: Timed out after {parsed.wait_ready:.1f}s waiting for readiness: '
                     f'{reasons}',
+                    file=sys.stderr,
+                )
+                sys.exit(2)
+        else:
+            snap = node.refresh_readiness_snapshot(0.25)
+            if snap is not None and not snap.get('nav_ready', True):
+                reasons = snap.get('nav_not_ready_reasons', [])
+                print(
+                    'ORDER REJECTED: Simulation/Nav2 navigation is not ready yet:',
+                    file=sys.stderr,
+                )
+                for r in reasons:
+                    print(f'  - {r}', file=sys.stderr)
+                print(
+                    'Wait for startup to complete, check "ros2 run butler_tools butler_status '
+                    '--check", and retry.',
                     file=sys.stderr,
                 )
                 sys.exit(2)

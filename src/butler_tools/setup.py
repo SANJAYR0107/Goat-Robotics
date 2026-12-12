@@ -1,3 +1,5 @@
+import os
+
 from setuptools import find_packages, setup
 
 package_name = 'butler_tools'
@@ -13,10 +15,11 @@ setup(
     ],
     install_requires=['setuptools'],
     zip_safe=True,
-    maintainer='sanjay',
-    maintainer_email='sanjay@example.com',
+    maintainer=os.environ.get('BUTLER_MAINTAINER', 'SANJAY R'),
+    maintainer_email=os.environ.get('BUTLER_MAINTAINER_EMAIL', 'sanjayrr258@gmail.com'),
     description='CLI tools for the Restaurant Butler Robot.',
     license='Apache-2.0',
+    tests_require=['pytest'],
     entry_points={
         'console_scripts': [
             'butler_order = butler_tools.order_cli:main',

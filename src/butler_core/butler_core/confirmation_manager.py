@@ -12,6 +12,7 @@ class ConfirmationManager:
         self._node = node
         self._callback_group = callback_group
         self._lock = threading.RLock()
+        self._shutting_down = False
         self._active = False
         self._expected_location = ''
         self._timeout_sec = 0.0
@@ -31,6 +32,8 @@ class ConfirmationManager:
     ) -> None:
         with self._lock:
             self._cancel_timer_locked()
+            if self._shutting_down:
+                return
             self._active = True
             self._expected_location = expected_location
             self._timeout_sec = max(0.05, float(timeout_sec))
@@ -38,11 +41,16 @@ class ConfirmationManager:
             self._on_confirm = on_confirm
             self._on_timeout = on_timeout
             self._on_reject = on_reject
-            self._timer = self._node.create_timer(
-                self._timeout_sec,
-                self._timer_cb,
-                callback_group=self._callback_group,
-            )
+            try:
+                self._timer = self._node.create_timer(
+                    self._timeout_sec,
+                    self._timer_cb,
+                    callback_group=self._callback_group,
+                )
+            except Exception:
+                self._active = False
+                self._timer = None
+                self._clear_callbacks_locked()
 
     def handle_confirm(self, location: str, accept: bool) -> Tuple[bool, str]:
         cb = None
@@ -76,6 +84,13 @@ class ConfirmationManager:
             self._cancel_timer_locked()
             self._clear_callbacks_locked()
 
+    def shutdown(self) -> None:
+        with self._lock:
+            self._shutting_down = True
+            self._active = False
+            self._cancel_timer_locked()
+            self._clear_callbacks_locked()
+
     def is_waiting(self) -> bool:
         with self._lock:
             return self._active
@@ -99,7 +114,7 @@ class ConfirmationManager:
         cb = None
         loc = ''
         with self._lock:
-            if not self._active:
+            if self._shutting_down or not self._active:
                 self._cancel_timer_locked()
                 return
             self._active = False
@@ -109,7 +124,10 @@ class ConfirmationManager:
             self._clear_callbacks_locked()
 
         if cb is not None:
-            cb(loc)
+            try:
+                cb(loc)
+            except RuntimeError:
+                pass
 
     def _cancel_timer_locked(self) -> None:
         if self._timer is not None:

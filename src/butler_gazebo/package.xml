@@ -4,7 +4,7 @@
   <name>butler_gazebo</name>
   <version>0.1.0</version>
   <description>Gazebo Classic 11 restaurant simulation world, models, and robot spawn launch for the Restaurant Butler Robot.</description>
-  <maintainer email="sanjay@example.com">sanjay</maintainer>
+  <maintainer email="sanjayrr258@gmail.com">SANJAY R</maintainer>
   <license>Apache-2.0</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>

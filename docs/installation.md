@@ -27,10 +27,10 @@ sudo apt install -y \
 
 ## 2. Build Workspace
 ```bash
-cd /home/sanjay/ros2_ws
+cd ~/ros2_ws
 source /opt/ros/humble/setup.bash
 colcon build --symlink-install
-source /home/sanjay/ros2_ws/install/setup.bash
+source ~/ros2_ws/install/setup.bash
 ```
 
 Add workspace sourcing to `~/.bashrc` (already configured on this machine):
@@ -42,7 +42,7 @@ echo "source ~/ros2_ws/install/setup.bash" >> ~/.bashrc
 ## 3. Verify Installation
 ```bash
 # Unit tests
-python3 -m pytest -v /home/sanjay/ros2_ws/src/butler_core/test/test_state_machine.py
+python3 -m pytest -v ~/ros2_ws/src/butler_core/test/test_state_machine.py
 
 # URDF visualization
 ros2 launch butler_description display.launch.py

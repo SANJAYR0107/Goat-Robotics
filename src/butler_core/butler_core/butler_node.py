@@ -87,6 +87,8 @@ class ButlerNode(Node):
         )
 
         self._cb_group = ReentrantCallbackGroup()
+        self._pub_lock = threading.Lock()
+        self._shutting_down = False
 
         self._nav_client = NavigationClient(
             self,
@@ -230,26 +232,35 @@ class ButlerNode(Node):
         return SetParametersResult(successful=True)
 
     def _on_readiness_changed(self, ready: bool, reasons) -> None:
+        if self._shutting_down:
+            return
         prev = getattr(self, '_last_nav_ready', None)
         self._last_nav_ready = ready
-        if ready:
-            self.get_logger().info(
-                'Simulation & Nav2 readiness verified (Gazebo, robot spawn, '
-                '/clock, /odom, TF, /navigate_to_pose, and lifecycle nodes active).'
-            )
-        elif prev is None:
-            self.get_logger().info(
-                f'Waiting for simulation & Nav2 startup readiness: {"; ".join(reasons)}'
-            )
-        else:
-            self.get_logger().warn(f'Navigation readiness lost: {"; ".join(reasons)}')
-        if hasattr(self, '_status_pub') and hasattr(self, '_state_machine'):
+        try:
+            if ready:
+                self.get_logger().info(
+                    'Simulation & Nav2 readiness verified (Gazebo, robot spawn, '
+                    '/clock, /odom, TF, /navigate_to_pose, and lifecycle nodes active).'
+                )
+            elif prev is None:
+                self.get_logger().info(
+                    f'Waiting for simulation & Nav2 startup readiness: {"; ".join(reasons)}'
+                )
+            else:
+                self.get_logger().warn(f'Navigation readiness lost: {"; ".join(reasons)}')
+        except Exception:
+            pass
+        if not self._shutting_down and hasattr(self, '_status_pub') and hasattr(
+            self, '_state_machine'
+        ):
             try:
                 self._publish_periodic_status()
             except Exception:
                 pass
 
     def _goal_callback(self, goal_request: DeliverOrder.Goal) -> GoalResponse:
+        if self._shutting_down:
+            return GoalResponse.REJECT
         ready, reasons = self._readiness.check_ready()
         if not ready:
             msg = '; '.join(reasons)
@@ -366,27 +377,46 @@ class ButlerNode(Node):
         return response
 
     def _publish_periodic_status(self) -> None:
-        status_msg = self._state_machine.build_status_msg()
-        self._publish_status_and_feedback(status_msg)
+        if self._shutting_down:
+            return
+        status_msg, tray_json = self._state_machine.build_status_and_tray_json()
+        self._publish_status_and_feedback(status_msg, tray_json)
 
     def _on_status_change(self, status_msg: OrderStatus) -> None:
-        self._publish_status_and_feedback(status_msg)
+        if self._shutting_down:
+            return
+        tray_json = self._state_machine.build_tray_status_json()
+        self._publish_status_and_feedback(status_msg, tray_json)
 
-    def _publish_status_and_feedback(self, status_msg: OrderStatus) -> None:
-        self._status_pub.publish(status_msg)
-        tray_msg = String()
-        tray_msg.data = self._state_machine.build_tray_status_json()
-        self._tray_status_pub.publish(tray_msg)
-        gh = self._feedback_goal_handle
-        if gh is not None and gh.is_active:
+    def _publish_status_and_feedback(
+        self, status_msg: OrderStatus, tray_json: Optional[str] = None
+    ) -> None:
+        if self._shutting_down:
+            return
+        if tray_json is None:
+            tray_json = self._state_machine.build_tray_status_json()
+        with self._pub_lock:
+            if self._shutting_down:
+                return
             try:
-                fb = DeliverOrder.Feedback()
-                fb.status = status_msg
-                gh.publish_feedback(fb)
+                self._status_pub.publish(status_msg)
+                tray_msg = String()
+                tray_msg.data = tray_json
+                self._tray_status_pub.publish(tray_msg)
             except Exception:
-                pass
+                return
+            gh = self._feedback_goal_handle
+            if gh is not None and gh.is_active:
+                try:
+                    fb = DeliverOrder.Feedback()
+                    fb.status = status_msg
+                    gh.publish_feedback(fb)
+                except Exception:
+                    pass
 
     def _on_order_complete(self, success: bool, final_state: int, summary: str) -> None:
+        if self._shutting_down:
+            return
         snap = self._order_manager.snapshot()
         res = DeliverOrder.Result()
         res.success = success
@@ -400,6 +430,9 @@ class ButlerNode(Node):
         self._order_done_event.set()
 
     def destroy_node(self):
+        with self._pub_lock:
+            self._shutting_down = True
+            self._feedback_goal_handle = None
         if getattr(self, '_status_timer', None) is not None:
             try:
                 self._status_timer.cancel()
@@ -409,7 +442,10 @@ class ButlerNode(Node):
             self._status_timer = None
         if getattr(self, '_readiness', None) is not None:
             self._readiness.shutdown()
-        self._state_machine.shutdown()
+        if getattr(self, '_state_machine', None) is not None:
+            self._state_machine.shutdown()
+        if getattr(self, '_order_done_event', None) is not None:
+            self._order_done_event.set()
         return super().destroy_node()
 
 

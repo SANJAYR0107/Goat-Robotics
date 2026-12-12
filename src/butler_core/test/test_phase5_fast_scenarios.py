@@ -131,6 +131,8 @@ def mock_stack():
                 and client.mock_param_cli.service_is_ready()
                 and client.latest_status is not None
                 and client.latest_status.state == OrderStatus.STATE_IDLE
+                and client.latest_tray is not None
+                and client.latest_tray.get('nav_ready') is True
             ),
             timeout_sec=20.0,
         )

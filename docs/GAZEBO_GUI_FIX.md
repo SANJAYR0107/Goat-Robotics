@@ -32,20 +32,20 @@ Live X11, Ogre, and WSLg compositor diagnostics established the exact layer wher
 
 To make WSLg stalls immediately observable and eliminate MIT-SHM / hardware-GL edge failures when WSLg is healthy:
 
-1. **Gazebo launch hardening ([sim.launch.py](file:///home/sanjay/ros2_ws/src/butler_gazebo/launch/sim.launch.py)):**
+1. **Gazebo launch hardening ([sim.launch.py](../src/butler_gazebo/launch/sim.launch.py)):**
    - Injects `QT_X11_NO_MITSHM=1` when `gui:=true`.
    - Adds `software_gl` launch argument (default `'false'`) setting `LIBGL_ALWAYS_SOFTWARE=1` as a Mesa fallback when `true`.
    - Adds `_check_gui_display` `OpaqueFunction` preflight check probing `/mnt/wslg/runtime-dir/wayland-0`; when unresponsive, prints an explicit diagnostic instead of silently waiting with an invisible window:
      `[GUI ERROR] WSLg Weston compositor ... is unresponsive (timed out). Gazebo/RViz windows may stay IsUnMapped until you run "wsl --shutdown" from Windows PowerShell and relaunch.`
-2. **Navigation & Bringup forwarding ([navigation.launch.py](file:///home/sanjay/ros2_ws/src/butler_navigation/launch/navigation.launch.py), [restaurant_butler.launch.py](file:///home/sanjay/ros2_ws/src/butler_bringup/launch/restaurant_butler.launch.py)):**
+2. **Navigation & Bringup forwarding ([navigation.launch.py](../src/butler_navigation/launch/navigation.launch.py), [restaurant_butler.launch.py](../src/butler_bringup/launch/restaurant_butler.launch.py)):**
    - Forwards `software_gl` across bringup -> navigation -> Gazebo simulation.
    - Adds `additional_env={'QT_X11_NO_MITSHM': '1'}` to `rviz2`.
-3. **One-command runtime GUI & readiness probe ([status_cli.py](file:///home/sanjay/ros2_ws/src/butler_tools/butler_tools/status_cli.py)):**
+3. **One-command runtime GUI & readiness probe ([status_cli.py](../src/butler_tools/butler_tools/status_cli.py)):**
    - `ros2 run butler_tools butler_status --check` checks `DISPLAY`, tests `/mnt/wslg/runtime-dir/wayland-0` responsiveness (`wayland_responsive`), and inspects Gazebo/RViz X11 window map states.
 
 ## 4. Verification Status
 
-- **Automated launch/hardening check:** `test_launch_files_include_gui_mitshm_and_software_gl_hardening` in [test_readiness_gate.py](file:///home/sanjay/ros2_ws/src/butler_core/test/test_readiness_gate.py) passes (`54 passed` in `pytest`).
+- **Automated launch/hardening check:** `test_launch_files_include_gui_mitshm_and_software_gl_hardening` in [test_readiness_gate.py](../src/butler_core/test/test_readiness_gate.py) verifies X11/OpenGL hardening across all launch files.
 - **Live WSLg preflight detection:** Verified live via `butler_status --check` (`DISPLAY=:0 wayland_responsive=False Gazebo=no window (headless or starting) RViz=no window (headless or starting)`) and `sim.launch.py` preflight warning.
 - **Physical desktop window presentation:** **Not physically verifiable from inside Ubuntu 22.04** while WSLg's external `weston` process is hung, because `wsl --shutdown` must be run from Windows PowerShell (which terminates the Linux session).
 

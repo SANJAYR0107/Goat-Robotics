@@ -26,17 +26,19 @@ Rather than encoding separate conditional state flows for kitchen timeouts, tabl
 
 ---
 
-## 2. Scenario-to-Rule Mapping
+## 2. Scenario-to-Rule Mapping (7 Original Assessment Scenarios)
 
-| Assessment Scenario | Starting Condition / Trigger | Tray Effect | Exercised Rule / Transition | Final Outcome |
-| :--- | :--- | :--- | :--- | :--- |
-| **1. Single-Table Delivery** | Pickup confirmed at kitchen; delivery confirmed at `table_1` | `{'table_1'} -> {}` | No pending tables + empty `tray` -> `RETURNING_HOME` | `COMPLETED` (`success=True`) |
-| **2. Kitchen Timeout** | Kitchen wait expires before pickup | `{}` stays empty | Unconfirmed kitchen clears pending -> empty `tray` -> `RETURNING_HOME` (skips tables) | `FAILED` (`success=False`) |
-| **3. Table Timeout After Pickup** | Pickup confirmed; `table_2` wait expires | `{'table_2'}` stays non-empty | No pending tables + non-empty `tray` -> `RETURNING_TO_KITCHEN -> RETURNING_HOME` | `FAILED` (`success=False`, `timed_out=['table_2']`) |
-| **4. Cancel Before Pickup** | Cancelled while `GOING_TO_KITCHEN` or `WAITING_KITCHEN_CONFIRM` | `{}` stays empty | Preempt Nav2 -> no pending + empty `tray` -> `RETURNING_HOME` directly | `CANCELLED` (`success=False`) |
-| **5. Cancel After Pickup** | Pickup confirmed; cancelled while `GOING_TO_TABLE` | `{'table_1'}` stays non-empty | Preempt Nav2 -> no pending + non-empty `tray` -> `RETURNING_TO_KITCHEN -> RETURNING_HOME` | `CANCELLED` (`success=False`) |
-| **6. Multi-Table All Confirmed** | Multiple tables ordered; all confirmed sequentially | Removed one-by-one until `{}` | Pending queue drains via shortest tour -> empty `tray` -> `RETURNING_HOME` | `COMPLETED` (`success=True`) |
-| **7. Multi-Table Partial Cancel & Timeout** | `table_2` cancelled mid-route; `table_1` delivered; `table_3` times out | `{'table_1','table_2','table_3'} -> {'table_2','table_3'}` | Remaining pending visited skipping `table_2`; non-empty `tray` -> `RETURNING_TO_KITCHEN -> RETURNING_HOME` | `COMPLETED` (`success=True`, `delivered=['table_1']`, `cancelled=['table_2']`, `timed_out=['table_3']`) |
+All **7 original assessment scenarios** (where only Scenario `3` has subcases `3a` and `3b`, and Scenarios `2` and `4` are exercised via internal execution variants `2a+2b` and `4a+4b`) map to the same single `tray` invariant:
+
+| Assessment Scenario | Internal ID(s) | Starting Condition / Trigger | Tray Effect | Exercised Rule / Transition | Final Outcome |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Scenario 1 — Normal Delivery** | `1` | Auto pickup at kitchen; auto delivery at `table_1` | `{'table_1'} -> {}` | No pending tables + empty `tray` -> `RETURNING_HOME` | `COMPLETED` (`success=True`) |
+| **Scenario 2 — Confirmation Timeout** | `2a` (kitchen), `2b` (table) | Kitchen wait expires (`2a`, `manual`), or auto pickup then table wait expires (`2b`, `table_only`) | `{}` (`2a`) / `{'table_1'}` (`2b`) | Empty `tray` -> `RETURNING_HOME` (`2a`); non-empty `tray` -> `RETURNING_TO_KITCHEN -> RETURNING_HOME` (`2b`) | `FAILED` (`success=False`) |
+| **Scenario 3 — Timeout Subcases (`3a` / `3b`)** | `3a`, `3b` | `3a`: kitchen wait expires (`manual`)<br>`3b`: kitchen confirm accepted, `table_2` wait expires (`manual`) | `{}` (`3a`) / `{'table_2'}` (`3b`) | `3a`: skips tables -> `RETURNING_HOME`<br>`3b`: non-empty `tray` -> `RETURNING_TO_KITCHEN -> RETURNING_HOME` | `FAILED` (`success=False`) |
+| **Scenario 4 — Cancellation** | `4a` (to table), `4b` (to kitchen) | `4a`: cancelled while `GOING_TO_TABLE` after pickup<br>`4b`: cancelled while `GOING_TO_KITCHEN` before pickup | `{'table_1'}` (`4a`) / `{}` (`4b`) | Preempt Nav2 (await cancel ack) -> `4a` unloads at kitchen then `home`; `4b` goes directly `home` | `CANCELLED` (`success=False`) |
+| **Scenario 5 — Multiple Successful Orders** | `5` | `table_1`, `table_2`, `table_3` ordered; all confirmed/auto | Removed one-by-one until `{}` | Pending queue drains via shortest tour -> empty `tray` -> `RETURNING_HOME` | `COMPLETED` (`success=True`) |
+| **Scenario 6 — Table Timeout w/ Remaining** | `6` | `table_1` wait expires; `table_2` and `table_3` delivered | `{'table_1','table_2','table_3'} -> {'table_1'}` | Timed-out `table_1` stays in `tray`; continues `table_2`, `table_3`; non-empty `tray` -> `RETURNING_TO_KITCHEN -> RETURNING_HOME` | `COMPLETED` (`success=True`, `delivered=['table_2','table_3']`, `timed_out=['table_1']`) |
+| **Scenario 7 — Specific Table Cancellation** | `7` | `table_2` cancelled mid-route; `table_1` and `table_3` delivered | `{'table_1','table_2','table_3'} -> {'table_2'}` | Skips cancelled `table_2`; delivers `table_1`, `table_3`; non-empty `tray` -> `RETURNING_TO_KITCHEN -> RETURNING_HOME` | `COMPLETED` (`success=True`, `delivered=['table_1','table_3']`, `cancelled=['table_2']`) |
 
 ---
 

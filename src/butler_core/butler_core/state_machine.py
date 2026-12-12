@@ -67,6 +67,7 @@ class ButlerStateMachine:
         )
 
         self._event_queue: queue.SimpleQueue = queue.SimpleQueue()
+        self._shutting_down = False
         self._stop_requested = False
         self._worker_ident: Optional[int] = None
         self._in_nav_cb = False
@@ -82,8 +83,15 @@ class ButlerStateMachine:
         self._worker.start()
 
     def shutdown(self) -> None:
-        if self._stop_requested:
+        if self._shutting_down:
             return
+        self._shutting_down = True
+        if hasattr(self._confirm, 'shutdown'):
+            self._confirm.shutdown()
+        else:
+            self._confirm.cancel_wait()
+        if hasattr(self._nav, 'shutdown'):
+            self._nav.shutdown()
         done = threading.Event()
         self._event_queue.put(('__stop__', None, done, []))
         if threading.get_ident() != self._worker_ident:
@@ -171,25 +179,32 @@ class ButlerStateMachine:
 
     def build_tray_status_json(self) -> str:
         with self._lock:
-            snap = self._engine.snapshot()
-            ready, reasons = self._readiness_status()
-            detail = snap.detail
-            if snap.state == OrderStatus.STATE_IDLE and not ready:
-                detail = f'Waiting for Gazebo/Nav2 readiness: {"; ".join(reasons)}'
-            payload = {
-                'state': snap.state,
-                'state_name': snap.state_name,
-                'current_target': snap.current_target,
-                'tray': sorted(snap.tray),
-                'tray_order_ids': sorted(snap.tray_order_ids),
-                'carrying_food': snap.carrying_food,
-                'confirm_mode': snap.confirm_mode,
-                'queued_tables': snap.queued_tables,
-                'nav_ready': bool(ready),
-                'nav_not_ready_reasons': list(reasons),
-                'detail': detail,
-            }
-            return json.dumps(payload, sort_keys=True)
+            return self._build_tray_status_json_locked()
+
+    def build_status_and_tray_json(self) -> Tuple[OrderStatus, str]:
+        with self._lock:
+            return self._build_status_msg_locked(), self._build_tray_status_json_locked()
+
+    def _build_tray_status_json_locked(self) -> str:
+        snap = self._engine.snapshot()
+        ready, reasons = self._readiness_status()
+        detail = snap.detail
+        if snap.state == OrderStatus.STATE_IDLE and not ready:
+            detail = f'Waiting for Gazebo/Nav2 readiness: {"; ".join(reasons)}'
+        payload = {
+            'state': snap.state,
+            'state_name': snap.state_name,
+            'current_target': snap.current_target,
+            'tray': sorted(snap.tray),
+            'tray_order_ids': sorted(snap.tray_order_ids),
+            'carrying_food': snap.carrying_food,
+            'confirm_mode': snap.confirm_mode,
+            'queued_tables': snap.queued_tables,
+            'nav_ready': bool(ready),
+            'nav_not_ready_reasons': list(reasons),
+            'detail': detail,
+        }
+        return json.dumps(payload, sort_keys=True)
 
     def _build_status_msg_locked(self) -> OrderStatus:
         snap = self._engine.snapshot()
@@ -198,7 +213,10 @@ class ButlerStateMachine:
         if snap.state == OrderStatus.STATE_IDLE and not ready:
             detail = f'Waiting for Gazebo/Nav2 readiness: {"; ".join(reasons)}'
         msg = OrderStatus()
-        msg.stamp = self._node.get_clock().now().to_msg()
+        try:
+            msg.stamp = self._node.get_clock().now().to_msg()
+        except Exception:
+            pass
         msg.state = snap.state
         msg.state_name = snap.state_name
         msg.current_target = snap.current_target
@@ -212,7 +230,9 @@ class ButlerStateMachine:
         msg.detail = detail
         return msg
 
-    def _sync_and_emit_locked(self, prev_transitions_len: int) -> None:
+    def _sync_locked(self, prev_transitions_len: int) -> Optional[OrderStatus]:
+        if self._shutting_down or self._stop_requested:
+            return None
         snap = self._engine.snapshot()
         self._orders.sync_from_engine(snap)
         transitions = self._engine.transitions()
@@ -220,16 +240,27 @@ class ButlerStateMachine:
             st_name = transitions[idx]
             if st_name == 'IDLE':
                 continue
-            self._node.get_logger().info(
-                f'[STATE -> {st_name}] target={snap.current_target} | {snap.detail}'
-            )
+            try:
+                self._node.get_logger().info(
+                    f'[STATE -> {st_name}] target={snap.current_target} | {snap.detail}'
+                )
+            except Exception:
+                pass
         if prev_transitions_len == len(transitions) and 'retrying' in snap.detail:
-            self._node.get_logger().warn(f'[RETRY] target={snap.current_target} | {snap.detail}')
-        if self._on_status_change is not None:
-            self._on_status_change(self._build_status_msg_locked())
+            try:
+                self._node.get_logger().warn(
+                    f'[RETRY] target={snap.current_target} | {snap.detail}'
+                )
+            except Exception:
+                pass
+        if not self._shutting_down and self._on_status_change is not None:
+            return self._build_status_msg_locked()
+        return None
 
     def _execute_actions(self, actions: List[object]) -> None:
         for act in actions:
+            if self._shutting_down or self._stop_requested:
+                return
             if isinstance(act, CancelTimerAction):
                 self._confirm.cancel_wait()
             elif isinstance(act, CancelNavigationAction):
@@ -271,7 +302,7 @@ class ButlerStateMachine:
         self._submit_event('cancel_failed', (reason,))
 
     def _submit_event(self, kind: str, payload, wait: bool = True):
-        if self._stop_requested:
+        if self._shutting_down or self._stop_requested:
             raise RuntimeError('ButlerStateMachine has been shut down.')
         if not wait or threading.get_ident() == self._worker_ident:
             self._event_queue.put((kind, payload, None, None))
@@ -293,6 +324,10 @@ class ButlerStateMachine:
                 if done_event is not None:
                     done_event.set()
                 break
+            if self._shutting_down:
+                if done_event is not None:
+                    done_event.set()
+                continue
             try:
                 if kind == 'nav_cb':
                     self._in_nav_cb = True
@@ -303,15 +338,16 @@ class ButlerStateMachine:
                     res = None
                 else:
                     res, actions = self._process_event(kind, payload)
-                    if actions:
+                    if actions and not self._shutting_down:
                         self._execute_actions(actions)
                 if result_box is not None:
                     result_box.append(res)
             except Exception as exc:
-                try:
-                    self._node.get_logger().error(f'Event error ({kind}): {exc}')
-                except Exception:
-                    pass
+                if not self._shutting_down:
+                    try:
+                        self._node.get_logger().error(f'Event error ({kind}): {exc}')
+                    except Exception:
+                        pass
                 if result_box is not None:
                     result_box.append(exc)
             finally:
@@ -319,9 +355,17 @@ class ButlerStateMachine:
                     done_event.set()
 
     def _process_event(self, kind: str, payload) -> Tuple[object, List[object]]:
+        emit_msg: Optional[OrderStatus] = None
+        ret_val: object = None
+        ret_actions: List[object] = []
+
         with self._lock:
             prev_len = len(self._engine.transitions())
             if kind == 'start_order':
+                ready, reasons = self._readiness_status()
+                if not ready:
+                    msg = f'Simulation/Nav2 not ready yet ({"; ".join(reasons)}).'
+                    return (False, msg), []
                 table_ids, timeout_override, confirm_mode, table_order_policy = payload
                 ok, msg, actions = self._engine.start_order(
                     table_ids,
@@ -330,76 +374,91 @@ class ButlerStateMachine:
                     table_order_policy=table_order_policy,
                 )
                 if ok:
-                    self._sync_and_emit_locked(prev_len)
-                return (ok, msg), (actions if ok else [])
+                    emit_msg = self._sync_locked(prev_len)
+                ret_val, ret_actions = (ok, msg), (actions if ok else [])
 
-            if kind == 'update_config':
+            elif kind == 'update_config':
                 self._engine.update_config(**payload)
                 if self._engine.is_idle():
-                    self._sync_and_emit_locked(prev_len)
-                return None, []
+                    emit_msg = self._sync_locked(prev_len)
 
-            if kind == 'add_order':
+            elif kind == 'add_order':
                 table_id, order_id = payload
                 accepted, resolved_oid, msg, actions = self._engine.add_order(
                     table_id, order_id
                 )
                 if accepted:
-                    self._sync_and_emit_locked(prev_len)
-                return (accepted, resolved_oid, msg), (actions if accepted else [])
+                    emit_msg = self._sync_locked(prev_len)
+                ret_val = (accepted, resolved_oid, msg)
+                ret_actions = actions if accepted else []
 
-            if kind == 'confirm':
+            elif kind == 'confirm':
                 location, accept = payload
                 accepted, message, actions = self._engine.on_confirm(location, accept)
                 if accepted:
-                    self._sync_and_emit_locked(prev_len)
-                return (accepted, message), (actions if accepted else [])
+                    emit_msg = self._sync_locked(prev_len)
+                ret_val = (accepted, message)
+                ret_actions = actions if accepted else []
 
-            if kind == 'cancel':
+            elif kind == 'cancel':
                 table_ids = payload
                 accepted, cancelled, msg, actions = self._engine.on_cancel(table_ids)
                 if accepted:
-                    self._sync_and_emit_locked(prev_len)
-                return (accepted, cancelled, msg), (actions if accepted else [])
+                    emit_msg = self._sync_locked(prev_len)
+                ret_val = (accepted, cancelled, msg)
+                ret_actions = actions if accepted else []
 
-            if kind == 'nav_result':
+            elif kind == 'nav_result':
                 nav_seq, location, success, message = payload
                 actions = self._engine.on_nav_result(nav_seq, location, success, message)
                 if actions:
-                    self._sync_and_emit_locked(prev_len)
-                return None, actions
+                    emit_msg = self._sync_locked(prev_len)
+                ret_actions = actions
 
-            if kind == 'timeout':
+            elif kind == 'timeout':
                 location, wait_seq = payload
                 actions = self._engine.on_timeout(location, wait_seq)
                 if actions:
-                    self._sync_and_emit_locked(prev_len)
-                return None, actions
+                    emit_msg = self._sync_locked(prev_len)
+                ret_actions = actions
 
-            if kind == 'cancel_failed':
+            elif kind == 'cancel_failed':
                 (reason,) = payload
                 actions = self._engine.on_cancel_failed(reason)
                 if actions:
-                    self._sync_and_emit_locked(prev_len)
-                return None, actions
+                    emit_msg = self._sync_locked(prev_len)
+                ret_actions = actions
 
-        return None, []
+        if emit_msg is not None and not self._shutting_down and self._on_status_change is not None:
+            self._on_status_change(emit_msg)
+
+        return ret_val, ret_actions
 
     def _on_nav_done(
         self, nav_seq: int, location: str, success: bool, status_code: int, message: str
     ) -> None:
         del status_code
+        if self._shutting_down or self._stop_requested:
+            return
         if self._in_nav_cb and threading.get_ident() == self._worker_ident:
             _, actions = self._process_event(
                 'nav_result', (nav_seq, location, success, message)
             )
-            if actions:
+            if actions and not self._shutting_down:
                 self._execute_actions(actions)
             return
-        self._submit_event('nav_result', (nav_seq, location, success, message))
+        try:
+            self._submit_event('nav_result', (nav_seq, location, success, message))
+        except RuntimeError:
+            return
 
     def _on_confirm_timeout(self, location: str, wait_seq: Optional[int] = None) -> None:
-        self._submit_event('timeout', (location, wait_seq))
+        if self._shutting_down or self._stop_requested:
+            return
+        try:
+            self._submit_event('timeout', (location, wait_seq))
+        except RuntimeError:
+            return
 
     def _finish_order(
         self,
@@ -409,24 +468,31 @@ class ButlerStateMachine:
         can_start_next: bool = True,
         reset_to_idle: bool = True,
     ) -> None:
+        if self._shutting_down or self._stop_requested:
+            return
         if self._on_order_complete is not None:
             self._on_order_complete(success, final_state, summary)
         next_actions: List[object] = []
+        emit_msg: Optional[OrderStatus] = None
         with self._lock:
+            if self._shutting_down or self._stop_requested:
+                return
             if not reset_to_idle:
                 self._orders.sync_from_engine(self._engine.snapshot())
-                if self._on_status_change is not None:
-                    self._on_status_change(self._build_status_msg_locked())
-                return
-            self._engine.reset_to_idle()
-            self._orders.reset()
-            if can_start_next:
-                next_actions = self._engine.start_queued_batch()
-            if next_actions:
-                self._sync_and_emit_locked(0)
-            elif self._on_status_change is not None:
-                self._on_status_change(self._build_status_msg_locked())
-        if next_actions:
+                if self._on_status_change is not None and not self._shutting_down:
+                    emit_msg = self._build_status_msg_locked()
+            else:
+                self._engine.reset_to_idle()
+                self._orders.reset()
+                if can_start_next:
+                    next_actions = self._engine.start_queued_batch()
+                if next_actions:
+                    emit_msg = self._sync_locked(0)
+                elif self._on_status_change is not None and not self._shutting_down:
+                    emit_msg = self._build_status_msg_locked()
+        if emit_msg is not None and not self._shutting_down and self._on_status_change is not None:
+            self._on_status_change(emit_msg)
+        if next_actions and not self._shutting_down and reset_to_idle:
             self._execute_actions(next_actions)
 
 

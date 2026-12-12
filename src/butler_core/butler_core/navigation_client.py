@@ -59,6 +59,7 @@ class NavigationClient:
             callback_group=callback_group,
         )
         self._lock = threading.RLock()
+        self._shutting_down = False
         self._goal_seq = 0
         self._active_goal_handle = None
         self._active_on_done: Optional[Callable[[bool, int, str], None]] = None
@@ -104,7 +105,31 @@ class NavigationClient:
             return self._queued_goal is not None
 
     def is_server_ready(self) -> bool:
-        return self._client.server_is_ready()
+        with self._lock:
+            if self._shutting_down:
+                return False
+        try:
+            return bool(self._client.server_is_ready())
+        except Exception:
+            return False
+
+    def shutdown(self) -> None:
+        """Stop timers and prevent new goals or callbacks during node destruction."""
+        with self._lock:
+            self._shutting_down = True
+            self._queued_goal = None
+            self._active_on_done = None
+            self._invalidate_cancel_watchdog_locked()
+
+    def _safe_log(self, level: str, msg: str) -> None:
+        with self._lock:
+            if self._shutting_down:
+                return
+        try:
+            logger = self._node.get_logger()
+            getattr(logger, level)(msg)
+        except Exception:
+            pass
 
     def location_names(self):
         return list(self._locations.keys())
@@ -117,35 +142,51 @@ class NavigationClient:
 
     def send_goal(self, location_name: str, on_done: Callable[[bool, int, str], None]) -> bool:
         """
-        Send an asynchronous Nav2 NavigateToPose goal.
+        Send an asynchronous Nav2 NavigateToPose goal without blocking the caller.
 
         If a previous Nav2 goal is still canceling, queues this goal until Nav2
         finishes canceling so bt_navigator does not abort the replacement goal.
         """
+        with self._lock:
+            if self._shutting_down:
+                return False
+
         if location_name not in self._locations:
-            self._node.get_logger().error(f'Unknown navigation location: {location_name}')
+            self._safe_log('error', f'Unknown navigation location: {location_name}')
             on_done(False, GoalStatus.STATUS_ABORTED, f'Unknown location: {location_name}')
             return False
 
-        if not self._client.server_is_ready() and not self._client.wait_for_server(
-            timeout_sec=5.0
-        ):
-            self._node.get_logger().error('Nav2 /navigate_to_pose action server unavailable.')
+        try:
+            server_ready = bool(self._client.server_is_ready())
+        except Exception as exc:
+            with self._lock:
+                if self._shutting_down:
+                    return False
+            self._safe_log('error', f'Nav2 server check failed: {exc}')
+            on_done(False, GoalStatus.STATUS_ABORTED, f'Nav2 action server error: {exc}')
+            return False
+
+        if not server_ready:
+            self._safe_log('error', 'Nav2 /navigate_to_pose action server unavailable.')
             on_done(False, GoalStatus.STATUS_ABORTED, 'Nav2 action server unavailable')
             return False
 
         with self._lock:
+            if self._shutting_down:
+                return False
             if self._cancel_failed:
-                self._node.get_logger().error(
+                self._safe_log(
+                    'error',
                     f'Refusing Nav2 goal [{location_name}]: '
-                    'previous cancellation did not confirm.'
+                    'previous cancellation did not confirm.',
                 )
                 return False
             self._goal_seq += 1
             seq = self._goal_seq
             if self._canceling or self._in_flight_seq is not None:
-                self._node.get_logger().info(
-                    f'Queueing Nav2 goal [{location_name}] until active goal finishes canceling.'
+                self._safe_log(
+                    'info',
+                    f'Queueing Nav2 goal [{location_name}] until active goal finishes canceling.',
                 )
                 self._queued_goal = (seq, location_name, on_done)
                 return True
@@ -161,6 +202,8 @@ class NavigationClient:
         """Request asynchronous cancellation of the current Nav2 goal with watchdog."""
         gh = None
         with self._lock:
+            if self._shutting_down:
+                return False
             self._goal_seq += 1
             self._queued_goal = None
             self._active_on_done = None
@@ -175,30 +218,44 @@ class NavigationClient:
             gh = self._active_goal_handle
 
         if gh is not None:
-            self._node.get_logger().info('Requesting cancellation of active Nav2 goal.')
-            cancel_fut = gh.cancel_goal_async()
-            cancel_fut.add_done_callback(self._on_cancel_response)
+            self._safe_log('info', 'Requesting cancellation of active Nav2 goal.')
+            try:
+                cancel_fut = gh.cancel_goal_async()
+                cancel_fut.add_done_callback(self._on_cancel_response)
+            except Exception as exc:
+                self._safe_log('warn', f'Nav2 cancel_goal_async failed: {exc}')
             return True
         return True
 
     def _run_on_event_queue(self, fn: Callable[[], None]) -> None:
         with self._lock:
+            if self._shutting_down:
+                return
             submitter = self._event_submitter
         if submitter is not None:
-            submitter(fn)
+            try:
+                submitter(fn)
+            except RuntimeError:
+                return
         else:
             fn()
 
     def _start_cancel_watchdog_locked(self) -> int:
         self._stop_watchdog_timer_locked()
+        if self._shutting_down:
+            return 0
         self._watchdog_token += 1
         self._active_watchdog_token = self._watchdog_token
         token = self._active_watchdog_token
-        self._cancel_watchdog_timer = self._node.create_timer(
-            self._cancel_result_timeout_sec,
-            lambda t=token: self._on_watchdog_timer(t),
-            callback_group=self._cb_group,
-        )
+        try:
+            self._cancel_watchdog_timer = self._node.create_timer(
+                self._cancel_result_timeout_sec,
+                lambda t=token: self._on_watchdog_timer(t),
+                callback_group=self._cb_group,
+            )
+        except Exception:
+            self._cancel_watchdog_timer = None
+            return 0
         return token
 
     def _invalidate_cancel_watchdog_locked(self) -> None:
@@ -216,7 +273,7 @@ class NavigationClient:
 
     def _on_watchdog_timer(self, token: int) -> None:
         with self._lock:
-            if token != self._active_watchdog_token:
+            if self._shutting_down or token != self._active_watchdog_token:
                 return
             self._stop_watchdog_timer_locked()
         self._run_on_event_queue(lambda t=token: self._handle_watchdog_timeout(t))
@@ -230,7 +287,8 @@ class NavigationClient:
 
         with self._lock:
             if (
-                token != self._active_watchdog_token
+                self._shutting_down
+                or token != self._active_watchdog_token
                 or not self._canceling
                 or self._cancel_failed
             ):
@@ -253,46 +311,79 @@ class NavigationClient:
                 )
 
         if retrying:
-            self._node.get_logger().warn(
+            self._safe_log(
+                'warn',
                 f'Nav2 cancel result timeout ({self._cancel_result_timeout_sec:.2f}s) '
-                f'for seq={seq}; retrying cancel_goal_async() once (1/1).'
+                f'for seq={seq}; retrying cancel_goal_async() once (1/1).',
             )
             if gh is not None:
-                cancel_fut = gh.cancel_goal_async()
-                cancel_fut.add_done_callback(self._on_cancel_response)
+                try:
+                    cancel_fut = gh.cancel_goal_async()
+                    cancel_fut.add_done_callback(self._on_cancel_response)
+                except Exception as exc:
+                    self._safe_log('warn', f'Nav2 retry cancel_goal_async failed: {exc}')
             return
 
-        self._node.get_logger().error(err_msg)
+        self._safe_log('error', err_msg)
         if err_cb is not None:
             err_cb(err_msg)
 
     def _dispatch_goal(self, seq: int, location_name: str) -> None:
-        loc = self._locations[location_name]
-        goal = NavigateToPose.Goal()
-        goal.pose = PoseStamped()
-        goal.pose.header.frame_id = str(loc['frame_id'])
-        goal.pose.header.stamp = self._node.get_clock().now().to_msg()
-        goal.pose.pose.position.x = loc['x']
-        goal.pose.pose.position.y = loc['y']
-        goal.pose.pose.position.z = 0.0
-        goal.pose.pose.orientation = yaw_to_quaternion(loc['yaw'])
+        with self._lock:
+            if self._shutting_down:
+                return
+        try:
+            if not self._client.server_is_ready():
+                self._safe_log(
+                    'error',
+                    f'Nav2 /navigate_to_pose action server unavailable for [{location_name}].',
+                )
+                self._finish_goal(
+                    seq, False, GoalStatus.STATUS_ABORTED, 'Nav2 action server unavailable'
+                )
+                return
 
-        self._node.get_logger().info(
-            f'Sending Nav2 goal [{location_name}] -> '
-            f'({loc["x"]:.2f}, {loc["y"]:.2f}, yaw={loc["yaw"]:.2f})'
-        )
-        send_future = self._client.send_goal_async(goal)
-        send_future.add_done_callback(
-            lambda fut, s=seq, name=location_name: self._on_goal_response(fut, s, name)
-        )
+            loc = self._locations[location_name]
+            goal = NavigateToPose.Goal()
+            goal.pose = PoseStamped()
+            goal.pose.header.frame_id = str(loc['frame_id'])
+            goal.pose.header.stamp = self._node.get_clock().now().to_msg()
+            goal.pose.pose.position.x = loc['x']
+            goal.pose.pose.position.y = loc['y']
+            goal.pose.pose.position.z = 0.0
+            goal.pose.pose.orientation = yaw_to_quaternion(loc['yaw'])
+
+            self._safe_log(
+                'info',
+                f'Sending Nav2 goal [{location_name}] -> '
+                f'({loc["x"]:.2f}, {loc["y"]:.2f}, yaw={loc["yaw"]:.2f})',
+            )
+            send_future = self._client.send_goal_async(goal)
+            send_future.add_done_callback(
+                lambda fut, s=seq, name=location_name: self._on_goal_response(fut, s, name)
+            )
+        except Exception as exc:
+            with self._lock:
+                if self._shutting_down:
+                    return
+            self._safe_log('error', f'Failed dispatching Nav2 goal [{location_name}]: {exc}')
+            self._finish_goal(
+                seq, False, GoalStatus.STATUS_ABORTED, f'Goal dispatch failed: {exc}'
+            )
 
     def _on_cancel_response(self, future) -> None:
+        with self._lock:
+            if self._shutting_down:
+                return
         try:
             future.result()
         except Exception as exc:
-            self._node.get_logger().warn(f'Nav2 cancel_goal_async warning: {exc}')
+            self._safe_log('warn', f'Nav2 cancel_goal_async warning: {exc}')
 
     def _on_goal_response(self, future, seq: int, location_name: str) -> None:
+        with self._lock:
+            if self._shutting_down:
+                return
         goal_handle = None
         err = None
         try:
@@ -304,6 +395,9 @@ class NavigationClient:
         )
 
     def _process_goal_response(self, seq: int, location_name: str, goal_handle, err) -> None:
+        with self._lock:
+            if self._shutting_down:
+                return
         if err is not None:
             self._finish_goal(
                 seq, False, GoalStatus.STATUS_ABORTED, f'Goal send failed: {err}'
@@ -321,24 +415,36 @@ class NavigationClient:
 
         cancel_now = False
         with self._lock:
-            if seq != self._in_flight_seq or self._cancel_failed:
+            if self._shutting_down or seq != self._in_flight_seq or self._cancel_failed:
                 return
             self._active_goal_handle = goal_handle
             cancel_now = self._cancel_requested
 
         if cancel_now:
-            self._node.get_logger().info(
-                f'Cancelling newly accepted Nav2 goal to {location_name}.'
-            )
-            cancel_fut = goal_handle.cancel_goal_async()
-            cancel_fut.add_done_callback(self._on_cancel_response)
+            self._safe_log('info', f'Cancelling newly accepted Nav2 goal to {location_name}.')
+            try:
+                cancel_fut = goal_handle.cancel_goal_async()
+                cancel_fut.add_done_callback(self._on_cancel_response)
+            except Exception as exc:
+                self._safe_log('warn', f'Nav2 cancel_goal_async warning: {exc}')
 
-        result_future = goal_handle.get_result_async()
-        result_future.add_done_callback(
-            lambda fut, s=seq, name=location_name: self._on_result(fut, s, name)
-        )
+        try:
+            result_future = goal_handle.get_result_async()
+            result_future.add_done_callback(
+                lambda fut, s=seq, name=location_name: self._on_result(fut, s, name)
+            )
+        except Exception as exc:
+            with self._lock:
+                if self._shutting_down:
+                    return
+            self._finish_goal(
+                seq, False, GoalStatus.STATUS_ABORTED, f'Goal result setup failed: {exc}'
+            )
 
     def _on_result(self, future, seq: int, location_name: str) -> None:
+        with self._lock:
+            if self._shutting_down:
+                return
         status = GoalStatus.STATUS_ABORTED
         err = None
         try:
@@ -351,6 +457,9 @@ class NavigationClient:
         )
 
     def _process_goal_result(self, seq: int, location_name: str, status: int, err) -> None:
+        with self._lock:
+            if self._shutting_down:
+                return
         if err is not None:
             self._finish_goal(
                 seq, False, GoalStatus.STATUS_ABORTED, f'Nav2 result exception: {err}'
@@ -383,7 +492,7 @@ class NavigationClient:
         was_cancel_failed = False
 
         with self._lock:
-            if seq != self._in_flight_seq:
+            if self._shutting_down or seq != self._in_flight_seq:
                 return
             was_canceled = self._cancel_requested or self._canceling
             was_cancel_failed = self._cancel_failed
@@ -410,9 +519,10 @@ class NavigationClient:
                 self._active_on_done = q_cb
 
         if was_cancel_failed:
-            self._node.get_logger().warn(
+            self._safe_log(
+                'warn',
                 f'Late Nav2 cancel result received for seq={seq} (status={status}) '
-                'after watchdog failure; ignoring safely without dispatching recovery.'
+                'after watchdog failure; ignoring safely without dispatching recovery.',
             )
             return
 
